@@ -57,9 +57,19 @@ public class BaseClass {
     @BeforeSuite
     public void loadConfig() throws IOException {
         prop = new Properties();
-        FileInputStream fis = new FileInputStream(System.getProperty("user.dir") + "/src/main/resources/config.properties");
-        prop.load(fis);
-        logger.info("config.properties file loading");
+        // load from test classpath first (src/test/resources)
+        try (java.io.InputStream is = getClass().getClassLoader().getResourceAsStream("config.properties")) {
+            if (is != null) {
+                prop.load(is);
+                logger.info("Loaded config.properties from classpath (src/test/resources)");
+            } else {
+                // fallback to src/main/resources for backward compatibility
+                try (FileInputStream fis = new FileInputStream(System.getProperty("user.dir") + "/src/main/resources/config.properties")) {
+                    prop.load(fis);
+                    logger.info("Loaded config.properties from src/main/resources");
+                }
+            }
+        }
 
         // Start the Extent Report
         // ExtentManager.getReporter(); -- This has been implemented in Test Listener
@@ -110,6 +120,18 @@ public class BaseClass {
         } else{
             switch (browser.toLowerCase()) {
                 case "chrome":
+                    // ensure correct chromedriver is available (try WebDriverManager, fallback to local path)
+                    try {
+                        io.github.bonigarcia.wdm.WebDriverManager.chromedriver().setup();
+                    } catch (Exception e) {
+                        logger.warn("WebDriverManager.chromedriver() failed, falling back to local chromedriver: " + e.getMessage());
+                        String chromeDriverPath = prop.getProperty("chromedriver.path");
+                        if (chromeDriverPath != null && !chromeDriverPath.isEmpty()) {
+                            System.setProperty("webdriver.chrome.driver", chromeDriverPath);
+                        } else {
+                            logger.warn("No chromedriver.path configured and WebDriverManager failed; proceeding without explicit driver path. Selenium may attempt to resolve driver via PATH or Selenium Manager.", e);
+                        }
+                    }
                     // Create ChromeOptions -make browser run more efficiently, quietly, more CI/CD–friendly (i.e. Jenkins, GitHub Actions, etc.)
                     // Runs in headless mode (no browser UI), Disables GPU usage (important for headless to avoid rendering issues),
                     // Sets the browser window size (helps avoid layout issues that appear in small default headless sizes)
@@ -120,6 +142,18 @@ public class BaseClass {
                     logger.info("chrome driver instance is created.");
                     break;
                 case "firefox":
+                    // ensure correct geckodriver is available (try WebDriverManager, fallback to local path)
+                    try {
+                        io.github.bonigarcia.wdm.WebDriverManager.firefoxdriver().setup();
+                    } catch (Exception e) {
+                        logger.warn("WebDriverManager.firefoxdriver() failed, falling back to local geckodriver: " + e.getMessage());
+                        String geckoDriverPath = prop.getProperty("geckodriver.path");
+                        if (geckoDriverPath != null && !geckoDriverPath.isEmpty()) {
+                            System.setProperty("webdriver.gecko.driver", geckoDriverPath);
+                        } else {
+                            logger.warn("No geckodriver.path configured and WebDriverManager failed; proceeding without explicit driver path. Selenium may attempt to resolve driver via PATH or Selenium Manager.", e);
+                        }
+                    }
                     FirefoxOptions firefoxOptions = new FirefoxOptions();
                     firefoxOptions.addArguments("--headless", "--disable-notifications", "--window-size=1920,1080", "--disable-dev-shm-usage", "--no-sandbox");
                     driver.set(new FirefoxDriver(firefoxOptions));
@@ -127,12 +161,32 @@ public class BaseClass {
                     logger.info("firefox driver instance is created");
                     break;
                 case "edge":
-                    //  explicitly point to the working msedgedriver binary which have already installed.
-                    //  Selenium doesn’t need to guess, download, or rely on network
-                    EdgeDriverService service = new EdgeDriverService.Builder()
-                            .usingDriverExecutable(new File("/opt/homebrew/bin/msedgedriver"))
-                            .usingAnyFreePort()
-                            .build();
+                    // ensure correct msedgedriver is available (try WebDriverManager, fallback to local path)
+                    boolean useLocalEdgeDriver = false;
+                    try {
+                        io.github.bonigarcia.wdm.WebDriverManager.edgedriver().setup();
+                    } catch (Exception e) {
+                        logger.warn("WebDriverManager.edgedriver() failed, falling back to local msedgedriver: " + e.getMessage());
+                        String edgeDriverPath = prop.getProperty("edgedriver.path");
+                        if (edgeDriverPath != null && !edgeDriverPath.isEmpty()) {
+                            System.setProperty("webdriver.edge.driver", edgeDriverPath);
+                            useLocalEdgeDriver = true;
+                        } else {
+                            logger.warn("No edgedriver.path configured and WebDriverManager failed; proceeding without explicit driver path. Selenium may attempt to resolve driver via PATH or Selenium Manager.", e);
+                        }
+                    }
+                    // explicitly point to a local msedgedriver executable if configured
+                    EdgeDriverService service;
+                    if (useLocalEdgeDriver) {
+                        service = new EdgeDriverService.Builder()
+                                .usingDriverExecutable(new File(prop.getProperty("edgedriver.path")))
+                                .usingAnyFreePort()
+                                .build();
+                    } else {
+                        service = new EdgeDriverService.Builder()
+                                .usingAnyFreePort()
+                                .build();
+                    }
                     EdgeOptions edgeOptions = new EdgeOptions();
                     edgeOptions.addArguments("--headless", "--disable-gpu", "--disable-notifications", "--window-size=1920,1080");
                     driver.set(new EdgeDriver(service, edgeOptions));
@@ -202,7 +256,7 @@ public class BaseClass {
 
     // Driver setter method
     public void setDriver(ThreadLocal<WebDriver> driver){
-        this.driver = driver;
+    BaseClass.driver = driver;
     }
 
     // ActionDriver getter method

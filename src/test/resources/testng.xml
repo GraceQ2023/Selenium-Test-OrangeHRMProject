@@ -18,6 +18,8 @@
                 <class name="com.orangehrm.tests.HomePageTest" />
             </classes>
         </test>
+        <!-- Temporarily disabled edge tests until msedgedriver is available/compatible on the host -->
+        <!--
         <test name="OrangeHRMTest_edge">
             <parameter name="browser" value="edge" />
             <classes>
@@ -25,4 +27,5 @@
                 <class name="com.orangehrm.tests.DummyTest2" />
             </classes>
         </test>
+        -->
 </suite>
